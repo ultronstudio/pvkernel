@@ -38,24 +38,43 @@ jobs:
   cargo-audit:
     name: Dependency audit (cargo audit)
     runs-on: ubuntu-latest
+    env:
+      CARGO_AUDIT_VERSION: '0.23.0'
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install pinned toolchain
-        run: rustup show
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          import tomllib
+          with open("rust-toolchain.toml", "rb") as f:
+              config = tomllib.load(f)["toolchain"]
+          args = ["rustup", "toolchain", "install", config["channel"],
+                  "--profile", config["profile"]]
+          for component in config.get("components", []):
+              args += ["--component", component]
+          for target in config.get("targets", []):
+              args += ["--target", target]
+          subprocess.run(args, check=True)
+          PY
+          rustup show
+      - name: Validate committed lockfile
+        run: cargo metadata --format-version 1 --locked > /dev/null
 
       - name: Cache cargo-audit binary
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/cargo-audit
-          key: ${{ runner.os }}-cargo-audit-bin-v2
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-audit-${{ env.CARGO_AUDIT_VERSION }}-v3
 
       - name: Install cargo-audit
         run: |
-          if ! command -v cargo-audit >/dev/null 2>&1; then
-            cargo install cargo-audit --locked
+          if [[ "$(cargo audit --version 2>/dev/null || true)" != "cargo-audit ${CARGO_AUDIT_VERSION}" ]]; then
+            cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked --force
           fi
+          cargo audit --version
 
       - name: Audit committed Cargo.lock
         # Fails the job (and therefore this required check) on any
@@ -147,7 +166,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: rust
           # `manual` is NOT a supported build mode for Rust - confirmed by
@@ -160,6 +179,34 @@ jobs:
           build-mode: none
 
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:rust"
+
+  # The existing all-feature scan intentionally retains its category and
+  # required check name. Rust extraction enables all features by default,
+  # including mutually exclusive QEMU scenarios. Scan the actual default
+  # configuration separately without weakening or replacing that coverage.
+  codeql-default:
+    name: CodeQL (Rust, default features)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    env:
+      CODEQL_EXTRACTOR_RUST_OPTION_CARGO_FEATURES: default
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: rust
+          build-mode: none
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:rust/default-features"
