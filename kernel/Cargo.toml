@@ -92,7 +92,7 @@ initrd-volume-registration-test = ["qemu-test"]
 bootloader_api = "=0.11.17"
 pvkernel-fs-core = { path = "fs-core" }
 spin = "0.12.3"
-uart_16550 = "0.4.0"
+uart_16550 = "0.10.0"
 x86_64 = "0.15.2"
 
 # bootloader_api: BootInfo structure and kernel output point
